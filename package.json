@@ -1,0 +1,22 @@
+{
+  "name": "agy-cli-zh",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency telemetry, single-line adaptive statusline, cost ledger, Swarm tree billing, and local web dashboard for Antigravity CLI (agy)",
+  "author": "blackrion",
+  "homepage": "https://github.com/blackrion/agy-cli-zh",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/blackrion/agy-cli-zh.git"
+  },
+  "bin": {
+    "agy-zh-cli": "./bin/agy-zh-cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "MIT"
+}
