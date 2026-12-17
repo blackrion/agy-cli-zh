@@ -386,7 +386,7 @@ test('agy 1.5.28-1.5.32 schema adaptation: quota omission, countOnly, task_count
   assert.match(plain, /20%·40\.0k/);
   assert.doesNotMatch(plain, /210k|209k/);
   assert.match(plain, /❖ 3/);
-  assert.match(plain, /◫ 2/);
+  assert.match(plain, /☰ 2/);
   assert.match(plain, /↻\+1券/);
   assert.match(plain, /⚔B/);
   assert.match(plain, /Approve/);
