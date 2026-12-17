@@ -15,6 +15,7 @@ import {
   parseQuotaFromUsageJson,
   recordReset,
 } from '../lib/quota.mjs';
+import { calcDecodeTps } from '../lib/ledger.mjs';
 import { contrastRatio, displayWidth, readableColor, stripAnsi } from '../lib/palettes.mjs';
 import { renderBar, renderStatusLine, renderWindowTitle, simplifyModelName } from '../lib/statusline.mjs';
 import { startWebDashboard } from '../lib/web-dashboard.mjs';
@@ -408,6 +409,20 @@ test('agy 1.5.28-1.5.32 schema adaptation: quota omission, countOnly, task_count
   assert.equal(title, '[?审批] MacOps — 适配 agy 1.5.32 statusline 多行测试 (Neon 42% 1sub)');
   assert.ok(!title.includes('\n'));
   assert.ok(!/\x1b/.test(title));
+});
+
+test('calcDecodeTps matches Magpie decode-only speed and filters short/burst outliers', () => {
+  // Normal call: 591 tokens over 2.80s stream (7.72s ttft excluded) -> ~211 t/s
+  const normal = calcDecodeTps({ out: 591, thinkOut: 182, respOut: 409, ttft: 7.722, stream: 2.8 });
+  assert.equal(Math.round(normal), 211);
+
+  // Short tool-call sample (<60 out or <0.25s stream) must be ignored instead of showing 5 t/s
+  assert.equal(calcDecodeTps({ out: 39, thinkOut: 8, respOut: 31, ttft: 7.149, stream: 0.111 }), 0);
+  assert.equal(calcDecodeTps({ out: 80, ttft: 5.0, stream: 0.12 }), 0);
+
+  // Held burst after long wait (stream < 1s && ttft > 4*stream, e.g. buffered tool-call payload) must be filtered out
+  assert.equal(calcDecodeTps({ out: 540, thinkOut: 102, respOut: 438, ttft: 10.26, stream: 0.35 }), 0);
+  assert.equal(calcDecodeTps({ out: 3162, thinkOut: 70, respOut: 3092, ttft: 25.08, stream: 0.46 }), 0);
 });
 
 test('web dashboard serves HTML and overview JSON API on localhost', async () => {
