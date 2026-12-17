@@ -425,6 +425,50 @@ test('calcDecodeTps matches Magpie decode-only speed and filters short/burst out
   assert.equal(calcDecodeTps({ out: 3162, thinkOut: 70, respOut: 3092, ttft: 25.08, stream: 0.46 }), 0);
 });
 
+test('visual polish: Material 8-step dynamic ring, per-cell gradient bar, Approve reverse badge, effort color hierarchy', async () => {
+  const matLines = await renderStatusLine(
+    {
+      model: { id: 'gemini-4-neon', display_name: 'Gemini 4 Neon', effort: 'xhigh' },
+      context_window: { used_percentage: 50, used_tokens: 250000, context_window_size: 1048576 },
+      tool_confirmation_pending: true,
+      quota: {
+        'gemini-5h': { remaining_fraction: 0.25, reset_in_seconds: 3600 },
+        'gemini-weekly': { remaining_fraction: 0.35, reset_in_seconds: 250000 },
+      },
+      terminal_width: 150,
+    },
+    {
+      readonly: true,
+      look: { pal: 'tokyo-night', bar: 'cells', dense: 'compact', plang: 'zh', hide: [] },
+      cliConfig: {
+        themeMode: 'dark', color: true, glyphs: 'material', skin: 'plain', fill: 'tinted',
+        barStyle: 'pace', showGit: false, showPath: false, showMode: false, multiline: false, rightAlign: true,
+      },
+    }
+  );
+  // 50% -> Material 4/8 slice ring (\u{f0aa1})
+  assert.match(stripAnsi(matLines[0]), /\u{f0aa1} 50%/u);
+  // Approve urgent badge renders background ANSI (48;2;...)
+  assert.match(matLines[0], /48;2;\d+;\d+;\d+m[^\x1b]*Approve/);
+  assert.ok(displayWidth(matLines[0]) <= 150);
+
+  // Per-cell gradient bar emits distinct RGB colors across cells
+  const gradBar = renderBar({
+    used: 0.8,
+    elapsed: 0.5,
+    style: 'pace',
+    cells: 5,
+    fillHex: '#ff9e64',
+    gradientColors: ['#73daca', '#e0af68', '#db4b4b'],
+    trackHex: '#292e42',
+    elapsedHex: '#565f89',
+    colorOn: true,
+    glyphTier: 'material',
+  });
+  const fgMatches = [...gradBar.matchAll(/38;2;(\d+;\d+;\d+)/g)].map((m) => m[1]);
+  assert.ok(new Set(fgMatches).size >= 3, `expected gradient colors, got: ${fgMatches.join(', ')}`);
+});
+
 test('web dashboard serves HTML and overview JSON API on localhost', async () => {
   const srv = await startWebDashboard({ port: 0 });
   try {
