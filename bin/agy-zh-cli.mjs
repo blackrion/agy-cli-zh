@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   printCallsView,
   printConfigView,
@@ -37,7 +37,7 @@ import {
 } from '../lib/palettes.mjs';
 import { loadPricePack } from '../lib/prices.mjs';
 import { syncRemotePrices } from '../lib/remote-prices.mjs';
-import { renderStatusLine } from '../lib/statusline.mjs';
+import { renderStatusLine, renderWindowTitle } from '../lib/statusline.mjs';
 import { startWebDashboard } from '../lib/web-dashboard.mjs';
 
 function readStdinSafe(timeoutMs = 150) {
@@ -114,12 +114,13 @@ function printHelp() {
 
 用法:
   agy-zh-cli statusline             读取 agy statusLine stdin JSON 并渲染多行状态栏
+  agy-zh-cli title                  读取 agy title stdin JSON 并输出单行纯文本窗口标题
   agy-zh-cli today                  查看今日花费、按模型明细与当前额度
   agy-zh-cli stats [7|30|all]       查看近 N 天每日花费柱状图与模型汇总
   agy-zh-cli calls [YYYY-MM-DD]     查看指定日期 CLI 调用明细与缓存未命中分析（--limit N）
   agy-zh-cli tree [convId]          查看 Swarm / 子代理整棵对话树的分项账单（默认最近 Swarm）
   agy-zh-cli speed                  查看 24h 模型生成速度趋势与 7 天基线
-  agy-zh-cli quota                  查看 5h / 周额度、匀速偏离与周期预估
+  agy-zh-cli quota [--live]         查看 5h / 周额度、匀速偏离与周期预估（--live 调 agy usage --json 强刷）
   agy-zh-cli web [--port N]         启动本地 Web 每日用量看板（默认随机端口并自动打开浏览器，加 --no-open 不弹窗）
   agy-zh-cli config [选项]          查看或修改预设、皮肤、配色、进度条、布局与显示项
      --preset <name>                一键预设: ${Object.keys(PRESETS).join(' | ')}
@@ -163,6 +164,30 @@ async function runStatusLine() {
     const lines = await renderStatusLine(meta);
     clearTimeout(watchdog);
     process.stdout.write(`${lines.join('\n')}\n`);
+  } catch {
+    clearTimeout(watchdog);
+    process.stdout.write('Antigravity\n');
+  }
+}
+
+async function runTitle() {
+  const watchdog = setTimeout(() => {
+    process.stdout.write('Antigravity\n');
+    process.exit(0);
+  }, 1200);
+  if (typeof watchdog.unref === 'function') watchdog.unref();
+
+  try {
+    const raw = await readStdinSafe(150);
+    let meta = {};
+    if (raw && raw.trim()) {
+      try {
+        meta = JSON.parse(raw.replace(/^\uFEFF/, ''));
+      } catch {}
+    }
+    const line = renderWindowTitle(meta);
+    clearTimeout(watchdog);
+    process.stdout.write(`${line}\n`);
   } catch {
     clearTimeout(watchdog);
     process.stdout.write('Antigravity\n');
@@ -303,8 +328,18 @@ async function runDoctor() {
     }
   })();
 
+  let agyVersion = null;
+  try {
+    agyVersion = execFileSync(process.env.AGY_BIN || 'agy', ['--version'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000,
+    }).trim();
+  } catch {}
+
   const report = {
     nodeVersion: process.version,
+    agyVersion,
     sqliteSupport: true,
     desktopDataDir: DESKTOP_DATA_DIR,
     desktopSharedFound: {
@@ -317,6 +352,9 @@ async function runDoctor() {
     cliConversationsFound: convCount,
     priceSource: pricePack.source,
     statusLine: settings.statusLine || null,
+    title: settings.title || null,
+    usageIndicators: settings.usageIndicators || null,
+    colorScheme: settings.colorScheme || null,
     look: readLookConfig(),
     cliConfig: readCliConfig(),
   };
@@ -330,6 +368,9 @@ async function main() {
   switch (cmd) {
     case 'statusline':
       await runStatusLine();
+      break;
+    case 'title':
+      await runTitle();
       break;
     case 'today':
       console.log(await printTodayView());
@@ -347,7 +388,7 @@ async function main() {
       console.log(printSpeedView());
       break;
     case 'quota':
-      console.log(await printQuotaView());
+      console.log(await printQuotaView({ live: Boolean(flags.live) }));
       break;
     case 'config':
     case 'preview':

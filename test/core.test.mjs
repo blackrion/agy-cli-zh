@@ -12,10 +12,11 @@ import {
   computeWeeklyEstimate,
   noteQuota,
   parseQuotaFromMeta,
+  parseQuotaFromUsageJson,
   recordReset,
 } from '../lib/quota.mjs';
 import { contrastRatio, displayWidth, readableColor, stripAnsi } from '../lib/palettes.mjs';
-import { renderBar, renderStatusLine, simplifyModelName } from '../lib/statusline.mjs';
+import { renderBar, renderStatusLine, renderWindowTitle, simplifyModelName } from '../lib/statusline.mjs';
 import { startWebDashboard } from '../lib/web-dashboard.mjs';
 
 test('pricing handles time-based price cutovers accurately', () => {
@@ -302,6 +303,111 @@ test('renderStatusLine fits single-line across wide, medium, and narrow terminal
   assert.match(emojiPlain, /🧠 30%/);
   assert.match(emojiPlain, /📁 demo-project/);
   assert.ok(displayWidth(emojiLines[0]) <= 150);
+});
+
+test('agy 1.5.28-1.5.32 schema adaptation: quota omission, countOnly, task_count, auto-compact ceiling, vim, banked_resets, cost, waiting subagents, title', async () => {
+  const now = Date.parse('2026-12-17T01:00:00Z');
+
+  // 1) agy 1.5.28+: omitted remaining_fraction with reset_time must NOT report 100% used; remaining_amount produces countOnly bucket
+  const qBuckets = parseQuotaFromMeta(
+    {
+      quota: {
+        'gemini-5h': { reset_time: '2026-12-17T06:00:00Z' },
+        '3p-weekly': { remaining_amount: 12, reset_in_seconds: 86400 },
+      },
+    },
+    now
+  );
+  assert.equal(qBuckets.length, 1);
+  assert.equal(qBuckets[0].id, '3p-weekly');
+  assert.equal(qBuckets[0].countOnly, true);
+  assert.equal(qBuckets[0].remainingAmount, 12);
+
+  // 2) agy 1.5.22+: parseQuotaFromUsageJson parses `agy usage --json`
+  const usageBuckets = parseQuotaFromUsageJson(
+    {
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.36, reset_time: '2026-12-20T01:00:45Z' },
+                { id: 'gemini-5h', window: '5h', remaining_fraction: 0.9, reset_time: '2026-12-17T04:05:06Z' },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    now
+  );
+  assert.equal(usageBuckets.length, 2);
+  assert.equal(usageBuckets.find((b) => b.id === 'gemini-weekly').used, 0.64);
+
+  // 3) agy 1.5.30 auto-compaction ceiling: 40k used with 20% of 200k ceiling in 1M window must NOT inflate to 200k
+  const ceilingLines = await renderStatusLine(
+    {
+      model: { id: 'gemini-4-neon', display_name: 'Gemini 4 Neon', effort: 'high' },
+      agent: { name: 'architect' },
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 20,
+        current_usage: { input_tokens: 5000, cache_read_input_tokens: 35000 },
+      },
+      exceeds_200k_tokens: false,
+      vim: { mode: 'INSERT' },
+      task_count: 3,
+      artifact_count: 2,
+      banked_resets: { total_remaining: 2, claimable_count: 1 },
+      battle: { status: 'active', focused_arm: 2 },
+      subagents: [
+        { name: 'w1', role: 'Verifier', status: 'running' },
+        { name: 'w2', role: 'Builder', status: 'waiting' },
+      ],
+      tool_confirmation_pending: true,
+      cost: { total_usd: 1.25, subagent_usd: 0.45, estimated: true },
+      terminal_width: 180,
+    },
+    {
+      readonly: true,
+      look: { pal: 'tokyo-night', bar: 'cells', dense: 'compact', plang: 'zh', hide: [] },
+      cliConfig: {
+        themeMode: 'dark', color: true, glyphs: 'unicode', skin: 'plain', fill: 'tinted',
+        barStyle: 'pace', showGit: false, showPath: false, showMode: false, multiline: false, rightAlign: true,
+      },
+    }
+  );
+  const plain = stripAnsi(ceilingLines[0]);
+  assert.match(plain, /\[INS\]/);
+  assert.match(plain, /Gemini 4 Neon \(High\)/);
+  assert.match(plain, /@architect/);
+  assert.match(plain, /20%·40\.0k/);
+  assert.doesNotMatch(plain, /210k|209k/);
+  assert.match(plain, /❖ 3/);
+  assert.match(plain, /◫ 2/);
+  assert.match(plain, /↻\+1券/);
+  assert.match(plain, /⚔B/);
+  assert.match(plain, /Approve/);
+  assert.match(plain, /2代理\(1等\)·\$0\.45/);
+  assert.match(plain, /\$1\.25/);
+
+  // 4) renderWindowTitle produces clean single-line plain text
+  const title = renderWindowTitle(
+    {
+      cwd: '/Users/rain/MacOps',
+      conversation_title: '适配 agy 1.5.32 statusline\n多行测试',
+      model: { display_name: 'Gemini 4 Neon (High)' },
+      context_window: { used_percentage: 42.4 },
+      tool_confirmation_pending: true,
+      subagents: [{ name: 'w1', status: 'waiting' }],
+    },
+    { look: { plang: 'zh' } }
+  );
+  assert.equal(title, '[?审批] MacOps — 适配 agy 1.5.32 statusline 多行测试 (Neon 42% 1sub)');
+  assert.ok(!title.includes('\n'));
+  assert.ok(!/\x1b/.test(title));
 });
 
 test('web dashboard serves HTML and overview JSON API on localhost', async () => {
